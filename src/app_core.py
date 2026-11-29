@@ -201,25 +201,160 @@ def build_case(job, haystack):
     return doc, question, [f[1] for f in facts]
 
 
+# ====================================================================== challenge tests (harder than "find one code")
+# Every case is generated from a seed, so the same trial number always gives the same text, question and answer.
+# Positions: n planted facts are spread evenly, fact i at (i + 0.5) / n of the text (see multi_needle.insert_facts).
+
+CHALLENGES = {
+    "distractor": ("Look-alike facts",
+                   "The right station sits among three stations with almost the same name (for example 'Willow Junction' "
+                   "and 'Willow Junction East'), each with a different code. Picking a look-alike's code is a miss."),
+    "reworded": ("Reworded question",
+                 "The fact and the question use different words (no 'access code' wording to match on), so the model "
+                 "has to understand the meaning, not match text."),
+    "absent": ("Not in the text",
+               "The station asked about is never mentioned, but five other stations are. The only correct reply is "
+               "NOT FOUND. Inventing a code is a miss."),
+    "arithmetic": ("Add two facts",
+                   "Two separate sentences each give a crate count, far apart. The model must find both and add them."),
+    "twostep": ("Two-step lookup",
+                "One sentence names the station's manager; a later one gives that person's code. A second manager and "
+                "code are there as a trap."),
+    "update": ("Latest value wins",
+               "A station's code is stated early, then a later sentence says it was changed. The answer is the new "
+               "code. Mentioning the old one in the reply counts as a miss."),
+}
+_CH_SEED = {k: 100 + i for i, k in enumerate(CHALLENGES)}
+CH_LAYOUT = {  # one label per planted fact, in text order
+    "distractor": ["", "", "target", ""],
+    "reworded": ["target"],
+    "absent": ["", "", "", "", ""],
+    "arithmetic": ["A", "B"],
+    "twostep": ["manager", "trap", "code", "trap"],
+    "update": ["old", "new"],
+}
+_FIRST = ["Ada", "Boris", "Chiara", "Dmitri", "Esme", "Farid", "Greta", "Hamid", "Ines", "Jonas", "Keiko", "Liam"]
+_LAST = ["Abara", "Bellweather", "Castellan", "Dunmore", "Eskridge", "Fairbanks", "Granger", "Holloway", "Ingram", "Jessop"]
+_REWORD = [
+    ("Staff arriving at {n} must key {c} into the gate keypad.", "What must staff key into the gate keypad at {n}?"),
+    ("Whoever opens {n} in the morning does so with the passphrase {c}.", "Which passphrase opens {n} in the morning?"),
+    ("The padlock on the {n} storeroom is set to {c}.", "What is the padlock on the {n} storeroom set to?"),
+]
+
+
+def challenge_positions(key):
+    n = len(CH_LAYOUT[key])
+    return [(i + 0.5) / n * 100 for i in range(n)], CH_LAYOUT[key]
+
+
+def _code(rng, used):
+    from multi_needle import LETTERS
+    while True:
+        c = f"{rng.choice(LETTERS)}{rng.choice(LETTERS)}-{rng.randint(1000, 9999)}"
+        if c not in used:
+            used.add(c)
+            return c
+
+
+def build_challenge(job, haystack):
+    """Return (document, question, spec). spec = {expect, forbid, abstain, number}."""
+    key, trial = job["param"], job["trial"]
+    seed = trial * 1000 + _CH_SEED[key]
+    rng = random.Random(seed)
+    names = [f[0] for f in make_facts(8, seed)]
+    used, spec = set(), {"expect": [], "forbid": [], "abstain": False, "number": False}
+
+    if key == "distractor":
+        n0 = names[0]
+        target = _code(rng, used)
+        look = [(f"{n0} {w}", _code(rng, used)) for w in ("East", "North", "Annex")]
+        sents = [f"The access code for {look[0][0]} station is {look[0][1]}.",
+                 f"The access code for {look[1][0]} station is {look[1][1]}.",
+                 f"The access code for {n0} station is {target}.",
+                 f"The access code for {look[2][0]} station is {look[2][1]}."]
+        spec.update(expect=[target], forbid=[c for _, c in look])
+        q = f"What is the access code for {n0} station?"
+    elif key == "reworded":
+        fact, ques = _REWORD[trial % len(_REWORD)]
+        code = _code(rng, used)
+        sents = [fact.format(n=names[0], c=code)]
+        spec.update(expect=[code])
+        q = ques.format(n=names[0])
+    elif key == "absent":
+        codes = [_code(rng, used) for _ in range(5)]
+        sents = [f"The access code for {names[i + 1]} station is {codes[i]}." for i in range(5)]
+        spec.update(abstain=True, forbid=codes)
+        q = (f"What is the access code for {names[0]} station? "
+             "If the document does not say, reply NOT FOUND.")
+    elif key == "arithmetic":
+        x, y = rng.randint(120, 899), rng.randint(120, 899)
+        sents = [f"The {names[0]} depot currently holds {x} crates.", f"The {names[1]} depot currently holds {y} crates."]
+        spec.update(expect=[str(x + y)], number=True)
+        q = f"How many crates do the {names[0]} depot and the {names[1]} depot hold in total? Give only the number."
+    elif key == "twostep":
+        p1 = f"{rng.choice(_FIRST)} {rng.choice(_LAST)}"
+        p2 = f"{rng.choice([f for f in _FIRST if f not in p1])} {rng.choice(_LAST)}"
+        c1, c2 = _code(rng, used), _code(rng, used)
+        sents = [f"The manager of {names[0]} station is {p1}.", f"The manager of {names[1]} station is {p2}.",
+                 f"{p1}'s personal access code is {c1}.", f"{p2}'s personal access code is {c2}."]
+        spec.update(expect=[c1], forbid=[c2])
+        q = f"What is the personal access code of the manager of {names[0]} station?"
+    elif key == "update":
+        old, new = _code(rng, used), _code(rng, used)
+        sents = [f"The access code for {names[0]} station is {old}.",
+                 f"Update: the access code for {names[0]} station was changed last week and is now {new}."]
+        spec.update(expect=[new], forbid=[old])
+        q = f"What is the current access code for {names[0]} station?"
+    else:
+        raise ValueError(f"unknown challenge: {key}")
+    assert len(sents) == len(CH_LAYOUT[key])
+    return insert_facts(haystack, sents), q, spec
+
+
+def _has(answer, token, number=False):
+    if number:  # whole number only, and allow 1,042 written with a comma
+        return re.search(rf"(?<![\d.]){re.escape(token)}(?![\d])", answer.replace(",", "")) is not None
+    return token.lower() in answer.lower()
+
+
+def grade_challenge(answer, spec):
+    """Right only if the reply holds every expected value and none of the forbidden ones (a decoy, an old value)."""
+    a = answer or ""
+    if any(_has(a, f) for f in spec["forbid"]):
+        return False
+    if spec["abstain"]:
+        return says_not_found(a)
+    if says_not_found(a):
+        return False
+    return all(_has(a, e, spec["number"]) for e in spec["expect"])
+
+
 def run_job(job, haystack, api_key, log=print, sleep=time.sleep):
     """Run one request. Returns a row dict; failures become status='ERROR', never a wrong answer."""
-    doc, question, codes = build_case(job, haystack)
+    spec = None
+    if job["test"] == "challenge":
+        doc, question, spec = build_challenge(job, haystack)
+        codes = spec["expect"]
+    else:
+        doc, question, codes = build_case(job, haystack)
     row = {
         "test": job["test"],
         "model": job["model"],
         "length_tokens": job["length"],
         "depth_percent": job["param"] if job["test"] == "single" else None,
-        "n_facts": 1 if job["test"] == "single" else job["param"],
+        "n_facts": 1 if job["test"] == "single" else (len(CH_LAYOUT[job["param"]]) if spec else job["param"]),
+        "challenge": job["param"] if spec else None,
+        "challenge_no": (list(CHALLENGES).index(job["param"]) + 1) if spec else None,
         "trial": job["trial"],
     }
     try:
         answer, latency, usage = ask_with_retry(
             job["model"], doc, question, api_key, log=log, sleep=sleep
         )
-        flags = [c.lower() in answer.lower() for c in codes]
+        flags = [grade_challenge(answer, spec)] if spec else [c.lower() in answer.lower() for c in codes]
         row.update(
             found=sum(flags),
-            recall=sum(flags) / len(codes),
+            recall=sum(flags) / len(flags),
             found_flags=",".join("1" if f else "0" for f in flags),  # ordered by depth
             status="OK",
             error_message="",

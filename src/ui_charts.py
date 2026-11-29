@@ -31,6 +31,8 @@ CMAP = LinearSegmentedColormap.from_list("lab", [RUST, AMBER, GREEN])
 CMAP.set_bad(PAPER)  # boxes with no data (and the frame behind failed boxes)
 
 HOW_TO_READ = {
+    "challenge": "Each column is a harder kind of question. Green means the model got it right; a missed box means it picked a look-alike, "
+                 "made something up, added wrongly, or gave an old value.",
     "depth": "How to read it: each box is one setting (text length by where the fact was hidden). "
              "Green = found, red = missed, hatched deep red = the request itself failed. n = trials behind the box.",
     "facts": "How to read it: each box is one setting (text length by number of hidden facts). "
@@ -42,6 +44,14 @@ def fmt_depth(c):
     c = float(c)
     name = {0.0: "start", 50.0: "middle", 100.0: "end"}.get(c)
     return f"{name}\n{c:g}%" if name else f"{c:g}%"
+
+
+def fmt_challenge(c):
+    import app_core as core  # label lookup; kept local so the chart module stays importable on its own
+    keys = list(core.CHALLENGES)
+    label = core.CHALLENGES[keys[int(c) - 1]][0]
+    words = label.split()
+    return "\n".join([" ".join(words[:len(words) // 2 or 1]), " ".join(words[len(words) // 2 or 1:])]) if len(words) > 1 else label
 
 
 def fmt_nfacts(c):

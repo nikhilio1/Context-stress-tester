@@ -6,6 +6,7 @@ Run from the project root:
 """
 
 import html
+import json
 import sys
 import time
 from pathlib import Path
@@ -22,11 +23,44 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import app_core as core  # noqa: E402
 import ui_charts as charts  # noqa: E402
+import ui_dash  # noqa: E402
 import ui_float  # noqa: E402
-from ui_strip import CSS, INK, PAPER, RUST, strip_html  # noqa: E402
+from ui_strip import CSS, INK, PAPER, RUST, FONT_URL, brand_html, cards_html, hero_html, how_html, side_foot_html, strip_html  # noqa: E402
 
 st.set_page_config(page_title="Context Window Stress Tester", layout="wide")
-st.markdown(f"<style>{CSS}{ui_float.CSS}</style>", unsafe_allow_html=True)
+st.markdown('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="' + FONT_URL + '">',
+            unsafe_allow_html=True)
+# the <link> above can be stripped by Streamlit, so also add the font from a tiny script that edits the page head
+FX_JS = """
+if (!document.getElementById('fx-tags-js')) {
+  const mark = () => document.querySelectorAll('[data-baseweb="tag"]').forEach(t => {
+    const kids = [...t.children];
+    if (kids.length > 1) kids[kids.length - 1].classList.add('fx-x');
+    t.querySelectorAll('svg').forEach(sv => {
+      let n = sv; while (n.parentElement && n.parentElement !== t) n = n.parentElement;
+      if (n !== t && !n.textContent.trim()) n.classList.add('fx-x');
+    });
+  });
+  const mk = document.createElement('meta'); mk.id = 'fx-tags-js'; document.head.appendChild(mk);
+  new MutationObserver(mark).observe(document.body, {childList: true, subtree: true}); mark();
+}
+"""
+_BOOT = ("<script>const d=window.parent.document;"
+         "if(!d.getElementById('fx-fonts')){const l=d.createElement('link');l.id='fx-fonts';l.rel='stylesheet';l.href='" + FONT_URL + "';d.head.appendChild(l);}"
+         "if(!d.getElementById('fx-tags-src')){const s=d.createElement('script');s.id='fx-tags-src';s.textContent=" + json.dumps(FX_JS) + ";d.head.appendChild(s);}"
+         "</script>")
+# runs inside a tiny frame, but injects a script element into the page itself so it keeps working after reruns
+try:
+    if hasattr(st, "iframe"):
+        st.iframe(_BOOT, height=1)  # newer Streamlit; st.components.v1.html is being removed
+    else:
+        import streamlit.components.v1 as _components
+        _components.html(_BOOT, height=0)
+except Exception:
+    pass
+# the CSS must start with <style> and hold no blank lines, or markdown ends the HTML block early and prints the rest as text
+_all_css = "\n".join(l for l in (CSS + ui_float.CSS + ui_dash.CSS).splitlines() if l.strip())
+st.markdown(f"<style>{_all_css}</style>", unsafe_allow_html=True)
 
 LOGOS = ui_float.load_logos(ROOT / "assets" / "logos")  # optional, user-supplied
 
@@ -39,13 +73,22 @@ def show_fig(fig):
 
 def show_heatmap(ok, err, index, columns, value, title, kind):
     """kind is 'depth' (one fact) or 'facts' (many facts). `err` = failed requests, shown red and explained."""
-    fmt, xlabel = (charts.fmt_depth, "Where the fact was hidden in the text") if kind == "depth" \
-        else (charts.fmt_nfacts, "How many facts were hidden")
+    fmt, xlabel = {"depth": (charts.fmt_depth, "Where the fact was hidden in the text"),
+                   "facts": (charts.fmt_nfacts, "How many facts were hidden"),
+                   "challenge": (charts.fmt_challenge, "Which challenge")}[kind]
     show_fig(charts.heatmap_fig(ok, index, columns, value, title, fmt, xlabel, errors=err))
     st.markdown(f"**{charts.summary_text(ok, index, columns, value, fmt, errors=err)}**")
     if err is not None and len(err):
         st.markdown(charts.failure_html(err, "length_tokens", lambda v: f"{int(v):,} tokens"), unsafe_allow_html=True)
     st.caption(charts.HOW_TO_READ[kind])
+
+
+def multi_pick(label, options, default=None, key=None, format_func=str, help=None):
+    """Several choices at once. Uses clickable pills (no x marks); falls back to a multiselect on older Streamlit."""
+    if hasattr(st, "pills"):
+        got = st.pills(label, options, selection_mode="multi", default=default, key=key, format_func=format_func, help=help)
+        return sorted(got or [], key=options.index)
+    return st.multiselect(label, options, default=default, key=key, format_func=format_func, help=help)
 
 
 def multi(r):
@@ -58,6 +101,9 @@ def kicker(text):
 
 def preview_markers(test, params):
     """Where the facts WILL be hidden, from the current settings."""
+    if test == "challenge":
+        pos, labels = core.challenge_positions(params[0])
+        return [{"pos": p, "status": "pending", "label": l} for p, l in zip(pos, labels)]
     if test == "single":
         return [{"pos": d, "status": "pending", "label": f"{d}%"} for d in params]
     n = params[0]
@@ -67,7 +113,9 @@ def preview_markers(test, params):
 
 def case_markers(job, row=None):
     """Markers for one request. Before the answer: pending. After: found / missed / error."""
-    if job["test"] == "single":
+    if job["test"] == "challenge":
+        pos, labels = core.challenge_positions(job["param"])
+    elif job["test"] == "single":
         pos, labels = [job["param"]], [f"{job['param']}%"]
     else:
         n = job["param"]
@@ -77,6 +125,8 @@ def case_markers(job, row=None):
         status = ["pending"] * len(pos)
     elif row["status"] == "ERROR":
         status = ["error"] * len(pos)
+    elif job["test"] == "challenge":
+        status = ["found" if row["found_flags"] == "1" else "missed"] * len(pos)
     else:
         status = ["found" if f == "1" else "missed" for f in row["found_flags"].split(",")]
     return [{"pos": p, "status": s, "label": l} for p, s, l in zip(pos, status, labels)]
@@ -109,8 +159,10 @@ def saved_stats():
         if not len(ok):
             return None
         correct = ok["correct"].astype(str).str.lower() == "true"
-        return {"trials": len(ok), "models": ok["model"].nunique(),
-                "longest": int(ok["length_tokens"].max()), "misses": int((~correct).sum())}
+        by = ok.assign(c=correct).groupby("model")["c"].agg(["mean", "size"]).sort_values(["mean", "size"], ascending=False)
+        return {"trials": len(ok), "models": ok["model"].nunique(), "longest": int(ok["length_tokens"].max()),
+                "misses": int((~correct).sum()), "accuracy": float(correct.mean()),
+                "best": by.index[0], "best_acc": float(by["mean"].iloc[0])}
     except Exception:
         return None
 
@@ -128,11 +180,17 @@ def split_saved(raw, key):
 
 
 # ---------------------------------------------------------------- sidebar
-st.sidebar.header("Settings")
+st.sidebar.markdown(brand_html(), unsafe_allow_html=True)
+PAGES = ["Dashboard", "Run a test", "Your own document", "Saved results"]
+st.sidebar.radio("Go to", PAGES, key="nav", label_visibility="collapsed")
+page = st.session_state.get("nav", PAGES[0])
+st.sidebar.markdown('<div class="side-h">Settings</div>', unsafe_allow_html=True)
 all_models = list(core.MODEL_REGISTRY.keys())
 default_models = [m for m in ["gemini-3.5-flash-lite"] if m in all_models]
-models = st.sidebar.multiselect("Models to test", all_models, default=default_models,
-                                help="Pick two or three to compare them on the same tests.")
+pick = st.sidebar.selectbox("Model to test", all_models, key="model_pick",
+                            index=all_models.index(default_models[0]) if default_models else 0,
+                            help="One model at a time. Open the list to switch.")
+models = [pick]
 
 st.markdown(ui_float.float_html(models, LOGOS), unsafe_allow_html=True)
 
@@ -151,56 +209,107 @@ if not use_env:
 
 st.sidebar.markdown("---")
 st.sidebar.caption(f"Each run is capped at {core.MAX_REQUESTS} requests, so a free quota is not used up by accident.")
+st.sidebar.markdown(side_foot_html(), unsafe_allow_html=True)
 
 # ---------------------------------------------------------------- header
-kicker("Evaluation harness")
-st.title("Context Window Retrieval Stress Tester")
-st.markdown(
-    '<p class="sub">Hide a fact in a long text, ask a model to find it, and see where it fails.</p>'
-    '<div class="note">Finding one fact is easy for strong models. Finding <b>many at once</b> is much harder, '
-    "so both tests are here.</div>"
-    '<div class="steps">'
-    '<div><span class="n">01</span><div class="t">Hide</div><div class="d">A made-up fact goes into a long text, at a depth you choose.</div></div>'
-    '<div><span class="n">02</span><div class="t">Ask</div><div class="d">The model is asked to find it, with no randomness (temperature 0).</div></div>'
-    '<div><span class="n">03</span><div class="t">Score</div><div class="d">Found, missed, or the request itself failed. Failures are never counted as wrong answers.</div></div>'
-    "</div>",
-    unsafe_allow_html=True,
-)
 stats = saved_stats()
-if stats:
-    st.markdown(
-        '<div class="stats">'
-        f'<div><div class="num">{stats["trials"]}</div><div class="lab">trials in saved results</div></div>'
-        f'<div><div class="num">{stats["longest"]:,}</div><div class="lab">longest text (tokens)</div></div>'
-        f'<div><div class="num">{stats["models"]}</div><div class="lab">model{"s" if stats["models"] != 1 else ""} tested</div></div>'
-        f'<div><div class="num">{stats["misses"]}</div><div class="lab">misses recorded</div></div>'
-        "</div>",
-        unsafe_allow_html=True,
-    )
 
-tab_live, tab_doc, tab_saved = st.tabs(["Run a test", "Your own document", "Saved results"])
+
+def dash_data():
+    """Real numbers for the Dashboard: accuracy by text length, per-model accuracy, and the latest requests."""
+    series, bars, acts, xs = {}, [], [], []
+    p = ROOT / "results" / "results.csv"
+    if p.exists():
+        try:
+            raw = pd.read_csv(p)
+            if "status" not in raw.columns:
+                raw["status"] = "OK"
+            ok = raw[raw["status"] == "OK"].drop_duplicates(["model", "length_tokens", "depth_percent", "trial"], keep="last").copy()
+            ok["c"] = ok["correct"].astype(str).str.lower() == "true"
+            xs = sorted(int(x) for x in ok["length_tokens"].unique())
+            for m, g in ok.groupby("model"):
+                by = g.groupby("length_tokens")["c"].mean()
+                series[m] = [float(by[x]) if x in by.index else None for x in xs]
+                bars.append((m, float(g["c"].mean()), int(len(g))))
+            for _, r in raw.tail(6).iloc[::-1].iterrows():
+                st_ = "fail" if r["status"] == "ERROR" else ("ok" if str(r["correct"]).lower() == "true" else "miss")
+                acts.append({"model": r["model"], "state": st_, "what": f"{int(r['length_tokens']):,} tokens · depth {float(r['depth_percent']):g}%",
+                             "badge": {"ok": "found", "miss": "missed", "fail": "failed"}[st_]})
+        except Exception:
+            pass
+    mp = ROOT / "results" / "multi_results.csv"
+    if mp.exists():
+        try:
+            mo = pd.read_csv(mp)
+            mo = mo[mo["status"] == "OK"] if "status" in mo.columns else mo
+            for m, g in mo.groupby("model"):
+                by = g.groupby("length_tokens")["recall"].mean()
+                for x in by.index:
+                    if int(x) not in xs:
+                        xs.append(int(x))
+                xs.sort()
+                series[f"{m} (many facts)"] = [float(by[x]) if x in by.index else None for x in xs]
+                for k in series:
+                    if len(series[k]) != len(xs):  # keep every line aligned to the final list of lengths
+                        series[k] = (series[k] + [None] * len(xs))[:len(xs)]
+        except Exception:
+            pass
+    live = st.session_state.get("live_rows") or []
+    for r in reversed(live[-6:]):
+        if r["status"] == "ERROR":
+            st_, badge = "fail", "failed"
+        elif r["test"] == "multi":
+            st_, badge = ("ok" if r["recall"] == 1 else "miss"), f"{r['recall'] * 100:.0f}%"
+        else:
+            st_, badge = ("ok", "found") if r["recall"] == 1 else ("miss", "missed")
+        what = f"{int(r['length_tokens']):,} tokens · " + (f"depth {r['depth_percent']:g}%" if r["test"] == "single" else
+                                                          core.CHALLENGES[r["challenge"]][0] if r["test"] == "challenge" else f"{r['n_facts']} facts")
+        acts.insert(0, {"model": r["model"], "state": st_, "what": what + " · this session", "badge": badge})
+    bars.sort(key=lambda b: (-b[1], -b[2]))
+    return xs, series, bars, acts[:6]
+
+
+if page == "Dashboard":
+    st.markdown(hero_html(), unsafe_allow_html=True)
+    st.markdown(cards_html(stats), unsafe_allow_html=True)
+    _xs, _series, _bars, _acts = dash_data()
+    st.markdown(ui_dash.dash_grid(
+        ui_dash.trend_svg(_series, _xs, "Accuracy by text length", "Share of answered requests that were correct, at each text length."),
+        ui_dash.perf_html(_bars), how_html(), ui_dash.activity_html(_acts)), unsafe_allow_html=True)
+else:
+    _heads = {"Run a test": ("Run a test", "Hide a fact in a long text, ask the model, and watch where it fails."),
+              "Your own document": ("Your own document", "Check whether a model can find facts in a document you provide."),
+              "Saved results": ("Saved results", "The big experiment runs, too long to repeat live.")}
+    st.markdown(ui_dash.page_head(*_heads[page]), unsafe_allow_html=True)
+
 
 # ================================================================ TAB 1: live test
-with tab_live:
+if page == "Run a test":
     avail = core.corpus_tokens()
     length_opts = [l for l in core.LENGTH_OPTIONS if l <= avail]
 
     kicker("01 · Configure")
     c1, c2 = st.columns([3, 2])
-    test_label = c1.radio("What to hide", ["One fact", "Many facts at once"], horizontal=True)
+    test_label = c1.radio("What to hide", ["One fact", "Many facts at once", "Challenge tests"], horizontal=True)
     trials = c2.slider("Trials per setting", 1, 5, 2,
                        help="More trials make a result more trustworthy but cost more requests.")
-    test = "single" if test_label == "One fact" else "multi"
+    test = {"One fact": "single", "Many facts at once": "multi", "Challenge tests": "challenge"}[test_label]
 
-    lengths = st.multiselect("Text length (tokens)", length_opts,
+    lengths = multi_pick("Text length (tokens)", length_opts,
                              default=[10000] if 10000 in length_opts else length_opts[:1],
                              format_func=lambda x: f"{x:,}")
     if test == "single":
-        params = st.multiselect("Hide the fact at depth (%)", [0, 25, 50, 75, 100], default=[0, 50, 100],
+        params = multi_pick("Hide the fact at depth (%)", [0, 25, 50, 75, 100], default=[0, 50, 100],
                                 help="0 = very start of the text, 100 = very end.")
-    else:
-        params = st.multiselect("How many facts to hide", [3, 5, 10, 20], default=[5, 10],
+    elif test == "multi":
+        params = multi_pick("How many facts to hide", [3, 5, 10, 20], default=[5, 10],
                                 help="Facts are spread evenly through the text. The model must report all of them.")
+    else:
+        params = multi_pick("Which challenges", list(core.CHALLENGES), default=list(core.CHALLENGES),
+                            format_func=lambda k: core.CHALLENGES[k][0],
+                            help="Harder than finding one code. Each one is a different way a model can go wrong.")
+        for k in params:
+            st.markdown(f"- **{core.CHALLENGES[k][0]}:** {core.CHALLENGES[k][1]}")
 
     jobs = core.make_jobs(test, models, lengths, params, trials) if (models and lengths and params) else []
     n_req, n_tok, n_sec = core.estimate(jobs)
@@ -255,7 +364,8 @@ with tab_live:
             bar = progress_ph.progress(0.0)
             haystacks = {}
             for i, job in enumerate(jobs):
-                what = f"depth {job['param']}%" if test == "single" else f"{job['param']} facts"
+                what = (f"depth {job['param']}%" if test == "single" else core.CHALLENGES[job["param"]][0] if test == "challenge"
+                        else f"{job['param']} facts")
                 status_ph.markdown(f"Request {i + 1} of {len(jobs)}: `{job['model']}`, "
                                    f"{job['length']:,} tokens, {what}, trial {job['trial']}")
                 if job["length"] not in haystacks:
@@ -294,7 +404,7 @@ with tab_live:
         m1.metric("Requests answered", len(ok))
         m2.metric("Mean recall", f"{ok['recall'].astype(float).mean():.0%}" if len(ok) else "n/a")
         m3.metric("Requests failed", len(err))
-        st.caption("Recall = share of hidden facts the model found. A failed request is an error, "
+        st.caption("Recall = share of hidden facts the model found (for challenge tests, 1 = right and 0 = wrong). A failed request is an error, "
                    "never counted as a wrong answer.")
 
         for (tst, model), sub in df.groupby(["test", "model"]):
@@ -302,12 +412,15 @@ with tab_live:
             if tst == "single":
                 show_heatmap(sub_ok, sub_err, "length_tokens", "depth_percent", "recall",
                              f"{model}: one fact, by depth", "depth")
+            elif tst == "challenge":
+                show_heatmap(sub_ok, sub_err, "length_tokens", "challenge_no", "recall",
+                             f"{model}: challenge tests", "challenge")
             else:
                 show_heatmap(sub_ok, sub_err, "length_tokens", "n_facts", "recall",
                              f"{model}: many facts, share found", "facts")
         if len(err):
             with st.expander("Raw error messages"):
-                st.dataframe(err[["model", "length_tokens", "depth_percent", "n_facts", "trial", "error_message"]],
+                st.dataframe(err[["model", "test", "length_tokens", "depth_percent", "n_facts", "challenge", "trial", "error_message"]],
                              hide_index=True)
         with st.expander("Every answer"):
             st.dataframe(df.drop(columns=["auth_error"]), hide_index=True)
@@ -315,7 +428,7 @@ with tab_live:
                            "live_results.csv", "text/csv")
 
 # ================================================================ TAB 2: own document
-with tab_doc:
+if page == "Your own document":
     st.subheader("Does the model find facts in my document?")
     st.markdown(
         '<div class="note">Upload your own document. Either ask about facts <b>already in it</b> (the document is sent '
@@ -449,7 +562,7 @@ with tab_doc:
         fact = d1.text_input("Fact to hide", placeholder="The maintenance key for Hangar 9 is OSPREY-42.")
         question = d2.text_input("Question to ask", placeholder="What is the maintenance key for Hangar 9?")
         expected = st.text_input("Expected answer", placeholder="OSPREY-42")
-        doc_depths = st.multiselect("Hide it at depth (%)", [0, 25, 50, 75, 100], default=[0, 50, 100], key="doc_depths")
+        doc_depths = multi_pick("Hide it at depth (%)", [0, 25, 50, 75, 100], default=[0, 50, 100], key="doc_depths")
         st.caption("Each depth is a separate request: your fact is hidden once per request, at that one depth. "
                    "It is never hidden at all the depths at the same time.")
 
@@ -539,7 +652,7 @@ with tab_doc:
                     st.code(r.get("placement", ""), language=None)
 
 # ================================================================ TAB 3: saved results
-with tab_saved:
+if page == "Saved results":
     st.subheader("Saved results")
     st.caption("The big command-line runs, read from results/results.csv (one fact) and "
                "results/multi_results.csv (many facts). Too long to run live, so they are saved as evidence.")

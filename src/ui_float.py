@@ -37,9 +37,9 @@ FAMILIES = [
 # (offset %, y %, kind, size, side). Side slots are anchored to the screen edge so they stay in the margin.
 # kinds: g = glyph, tl / tr = short token (left / right margin), tx = long token (free areas only)
 _SLOTS = [
-    (1.5, 9, "g", 2, "l"), (3, 27, "tl", 1, "l"), (1.5, 45, "g", 3, "l"), (3, 66, "tl", 1, "l"), (1.5, 80, "g", 2, "l"),
+    (1.5, 9, "g", 2, "l"), (1.5, 45, "g", 3, "l"), (1.5, 80, "g", 2, "l"),
     (1.5, 11, "g", 3, "r"), (2, 32, "tr", 1, "r"), (2, 50, "g", 2, "r"), (1.5, 70, "g", 2, "r"), (2, 90, "tr", 1, "r"),
-    (64, 6, "g", 1, "l"), (62, 15, "tx", 1, "l"),
+    (36, 95, "g", 1, "l"), (82, 95, "tx", 1, "l"),
     (22, 91, "tx", 1, "l"), (48, 92, "g", 1, "l"), (69, 88, "tx", 1, "l"),
 ]
 _TOK_LEFT = ["429", "n=12"]

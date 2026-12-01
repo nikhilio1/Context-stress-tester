@@ -162,6 +162,7 @@ def ask_with_retry(model, document, question, api_key, log=print, sleep=time.sle
             wait = WAITS[attempt]
             log(f"retry {attempt + 1}/{len(WAITS)} after {type(e).__name__}, waiting {wait}s")
             sleep(wait)
+    raise RuntimeError("ask_with_retry: retries exhausted")  # not reachable; the last attempt returns or raises
 
 
 def make_jobs(test, models, lengths, params, trials):
@@ -493,7 +494,22 @@ def control_question(doc):
     for q, words in _CONTROLS:
         if not any(w in low for w in words):
             return q
-    return _CONTROLS[0][0]
+    rng = random.Random(len(doc))  # both stock questions are answerable here: invent a name the text lacks
+    while True:
+        word = "".join(rng.choice("bcdfghklmnprstvz") + rng.choice("aeiou") for _ in range(4)).capitalize()
+        if word.lower() not in low:
+            return f"What is the registered serial number of the {word}-{rng.randint(11, 99)} turbine?"
+
+
+MAX_DOC_CHARS = 1_500_000  # about 350,000 tokens: far past what the free tiers accept, and keeps the page responsive
+
+
+def decode_text(raw):
+    """Read an uploaded .txt file: UTF-8 (with or without BOM), else Windows-1252, never failing."""
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace")
 
 
 def _row_error(row, e, api_key):

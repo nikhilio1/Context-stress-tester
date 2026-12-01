@@ -147,7 +147,7 @@ def heatmap_fig(ok, index, columns, value, title, col_fmt, xlabel, errors=None):
 
     cbar = fig.colorbar(im, ax=ax, orientation="horizontal", fraction=0.06, pad=0.22, ticks=[0, 0.5, 1])
     cbar.ax.set_xticklabels(["0%  missed", "50%", "100%  found"], color=INK, fontsize=9)
-    for lab, ha in zip(cbar.ax.get_xticklabels(), ["left", "center", "right"]):
+    for lab, ha in zip(cbar.ax.get_xticklabels(), ["left", "center", "right"], strict=False):
         lab.set_ha(ha)  # keep the end labels inside the picture
     cbar.outline.set_visible(False)
     cbar.ax.tick_params(length=0)

@@ -8,7 +8,7 @@ number passed in comes from the saved results or the current session. Nothing is
 
 import html
 
-from ui_strip import INK, RUST, SERIF
+from ui_strip import RUST, SERIF
 
 SERIES = [RUST, "#4A423D", "#B9B0A6", "#DCCDB9", "#8C7A6B"]
 

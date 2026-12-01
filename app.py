@@ -438,7 +438,11 @@ if page == "Your own document":
     )
     up = st.file_uploader("Upload a .txt file (or paste below)", type=["txt"])
     pasted = st.text_area("Document text", height=200, placeholder="Paste a long document here...")
-    document = up.read().decode("utf-8", errors="ignore") if up else pasted
+    document = core.decode_text(up.read()) if up else pasted
+    if len(document) > core.MAX_DOC_CHARS:
+        st.error(f"That document has {len(document):,} characters. The limit is {core.MAX_DOC_CHARS:,} "
+                 "(about 350,000 tokens), far more than the free plans accept. Use a shorter file.")
+        document = ""
     doc_tokens = len(core.multi_needle._ENC.encode(document)) if document else 0
     if document:
         st.caption(f"Document length: about {doc_tokens:,} tokens.")
@@ -659,11 +663,13 @@ if page == "Saved results":
 
     single_p, multi_p = ROOT / "results" / "results.csv", ROOT / "results" / "multi_results.csv"
 
-    if single_p.exists():
-        s, e = split_saved(pd.read_csv(single_p), ["model", "length_tokens", "depth_percent", "trial"])
+    s, e = split_saved(pd.read_csv(single_p), ["model", "length_tokens", "depth_percent", "trial"]) if single_p.exists() else (None, None)
+    if s is not None and not (len(s) or len(e)):
+        st.info("results/results.csv has no rows yet.")
+    elif s is not None and e is not None:
         s["is_correct"] = s["correct"].astype(str).str.lower() == "true"
         st.markdown("#### One fact")
-        pick = st.selectbox("Model", sorted(s["model"].unique()), key="saved_single_model")
+        pick = st.selectbox("Model", sorted(set(s["model"]) | set(e["model"])), key="saved_single_model")
         sub, sub_e = s[s["model"] == pick], e[e["model"] == pick]
         k1, k2 = st.columns(2)
         k1.metric("Trials", len(sub))
@@ -695,13 +701,14 @@ if page == "Saved results":
         mm, me = split_saved(pd.read_csv(multi_p), ["model", "length_tokens", "n_facts", "trial"])
         st.markdown("---")
         st.markdown("#### Many facts at once")
+        sub2 = mm.iloc[0:0]
         if len(mm) or len(me):
             models_here = sorted(set(mm["model"]) | set(me["model"]))
             pick2 = st.selectbox("Model", models_here, key="saved_multi_model")
             sub2, sub2_e = mm[mm["model"] == pick2], me[me["model"] == pick2]
             show_heatmap(sub2, sub2_e, "length_tokens", "n_facts", "recall",
                          f"{pick2}: share of facts found", "facts")
-        if len(mm):
+        if len(mm) and len(sub2):
             st.caption("Within one answer, are facts at the start, middle or end of the text missed more often?")
             n_pick = st.selectbox("Facts hidden", sorted(sub2["n_facts"].unique()), key="saved_multi_n")
             l_pick = st.selectbox("Text length", sorted(sub2["length_tokens"].unique()), key="saved_multi_len")

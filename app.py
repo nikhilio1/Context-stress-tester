@@ -25,6 +25,7 @@ import app_core as core  # noqa: E402
 import ui_charts as charts  # noqa: E402
 import ui_dash  # noqa: E402
 import ui_float  # noqa: E402
+import ui_polish  # noqa: E402
 from ui_strip import CSS, INK, PAPER, RUST, FONT_URL, brand_html, cards_html, hero_html, how_html, side_foot_html, strip_html  # noqa: E402
 
 st.set_page_config(page_title="Context Window Stress Tester", layout="wide")
@@ -59,7 +60,7 @@ try:
 except Exception:
     pass
 # the CSS must start with <style> and hold no blank lines, or markdown ends the HTML block early and prints the rest as text
-_all_css = "\n".join(l for l in (CSS + ui_float.CSS + ui_dash.CSS).splitlines() if l.strip())
+_all_css = "\n".join(l for l in (CSS + ui_float.CSS + ui_dash.CSS + ui_polish.CSS).splitlines() if l.strip())
 st.markdown(f"<style>{_all_css}</style>", unsafe_allow_html=True)
 
 LOGOS = ui_float.load_logos(ROOT / "assets" / "logos")  # optional, user-supplied

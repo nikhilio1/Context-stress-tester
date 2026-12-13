@@ -145,21 +145,36 @@ def heatmap_fig(ok, index, columns, value, title, col_fmt, xlabel, errors=None):
                 ax.text(j, i + dy + 0.5, f"+{k} failed", ha="center", va="center", color=fg,
                         fontsize=8.5, family="monospace", fontweight="bold")
 
-    cbar = fig.colorbar(im, ax=ax, orientation="horizontal", fraction=0.06, pad=0.22, ticks=[0, 0.5, 1])
-    cbar.ax.set_xticklabels(["0%  missed", "50%", "100%  found"], color=INK, fontsize=9)
-    for lab, ha in zip(cbar.ax.get_xticklabels(), ["left", "center", "right"], strict=False):
-        lab.set_ha(ha)  # keep the end labels inside the picture
-    cbar.outline.set_visible(False)
-    cbar.ax.tick_params(length=0)
-
     if has_fail:
         fig.legend(handles=[Patch(facecolor=FAIL, edgecolor=FAIL_EDGE, hatch="///",
                                   label="request failed (an error, not a wrong answer)")],
                    loc="lower left", frameon=False, fontsize=9, labelcolor=INK, bbox_to_anchor=(0.02, 0.0))
-        fig.tight_layout(rect=[0, 0.07, 1, 1])
-    else:
-        fig.tight_layout()
+    _place_colourbar(fig, ax, im, 0.07 if has_fail else 0.0)
     return fig
+
+
+def _place_colourbar(fig, ax, im, legend_room):
+    """Put the colour bar a fixed distance under the x-axis label, so text never runs into it.
+    Measured in pixels after drawing, so it works for 1 row or 10 rows and for 2-line tick labels."""
+    h_in = fig.get_figheight()
+    bar_in, gap_in, label_in = 0.16, 0.16, 0.28      # bar height, gap under the axis label, its tick labels
+    bottom = (bar_in + gap_in + label_in) / h_in + legend_room
+    fig.tight_layout(rect=[0, bottom, 1, 1])
+    fig.canvas.draw()
+    inv = fig.transFigure.inverted()
+    lab = ax.xaxis.label.get_window_extent()          # pixels
+    lab_bottom = inv.transform((0, lab.y0))[1]
+    pos = ax.get_position()
+    w = pos.width * 0.6
+    y = lab_bottom - gap_in / h_in - bar_in / h_in
+    cax = fig.add_axes((0.3, 0.05, 0.4, 0.03))
+    cbar = fig.colorbar(im, cax=cax, orientation="horizontal", ticks=[0, 0.5, 1])
+    cbar.ax.set_xticklabels(["0%  missed", "50%", "100%  found"], color=INK, fontsize=9)
+    for lab_, ha in zip(cbar.ax.get_xticklabels(), ["left", "center", "right"], strict=False):
+        lab_.set_ha(ha)  # keep the end labels inside the picture
+    cbar.outline.set_visible(False)
+    cbar.ax.tick_params(length=0)
+    cax.set_position((pos.x0 + (pos.width - w) / 2, max(y, legend_room + label_in / h_in), w, bar_in / h_in))
 
 
 def summary_text(ok, index, columns, value, col_fmt, errors=None):

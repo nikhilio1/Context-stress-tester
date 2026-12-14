@@ -27,6 +27,7 @@ import tiktoken
 from openai import APIConnectionError, InternalServerError, RateLimitError
 from tqdm import tqdm
 
+import filler
 from model_clients import query_model
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +57,7 @@ LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 _ENC = tiktoken.get_encoding("cl100k_base")
 _CORPUS_TOKENS = None  # loaded once, reused
+_FILLER_TOKENS = []  # generated background text, grown only when a longer one is needed
 
 
 def make_facts(n, seed):
@@ -74,21 +76,46 @@ def make_facts(n, seed):
     return facts
 
 
+def _source_files():
+    return sorted(SOURCES.glob("*.txt")) if SOURCES.is_dir() else []
+
+
+def background_name():
+    """Which background text is in use: 'sources' (your own .txt files) or 'generated' (made by filler.py)."""
+    return "sources" if _source_files() else "generated"
+
+
+def corpus_limit():
+    """Most tokens a document can have. Generated text has no practical limit."""
+    if _source_files():
+        build_haystack(1)
+        return len(_CORPUS_TOKENS)
+    return 2_000_000
+
+
 def build_haystack(target_tokens):
-    """First target_tokens tokens of the shuffled source articles (fixed order)."""
-    global _CORPUS_TOKENS
-    if _CORPUS_TOKENS is None:
-        files = sorted(SOURCES.glob("*.txt"))
-        if not files:
-            raise FileNotFoundError(f"No .txt files in {SOURCES}")
-        random.Random(42).shuffle(files)
-        text = "\n\n".join(f.read_text(encoding="utf-8") for f in files)
-        _CORPUS_TOKENS = _ENC.encode(text)
-    if len(_CORPUS_TOKENS) < target_tokens:
-        raise ValueError(
-            f"Corpus has {len(_CORPUS_TOKENS)} tokens, need {target_tokens}"
-        )
-    return _ENC.decode(_CORPUS_TOKENS[:target_tokens])
+    """
+    The first target_tokens tokens of the background text (same text every time).
+    Uses the .txt files in data/sources if there are any (the original experiments), otherwise text made by code
+    (filler.py), which needs no copied articles and can be any length.
+    """
+    global _CORPUS_TOKENS, _FILLER_TOKENS
+    files = _source_files()
+    if files:
+        if _CORPUS_TOKENS is None:
+            random.Random(42).shuffle(files)
+            text = "\n\n".join(f.read_text(encoding="utf-8") for f in files)
+            _CORPUS_TOKENS = _ENC.encode(text)
+        tokens = _CORPUS_TOKENS
+        if len(tokens) < target_tokens:
+            raise ValueError(f"Corpus has {len(tokens)} tokens, need {target_tokens}")
+    else:
+        words = max(int(target_tokens * 0.9), 2000)
+        while len(_FILLER_TOKENS) < target_tokens:
+            _FILLER_TOKENS = _ENC.encode(filler.generate(words))
+            words = int(words * 1.4) + 1000
+        tokens = _FILLER_TOKENS
+    return _ENC.decode(tokens[:target_tokens])
 
 
 def insert_facts(text, sentences):

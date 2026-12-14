@@ -133,14 +133,12 @@ def case_markers(job, row=None):
     return [{"pos": p, "status": s, "label": l} for p, s, l in zip(pos, status, labels)]
 
 
-def resolve_keys(models, typed, use_env):
-    """Return ({model: key or None}, [providers missing a key])."""
+def resolve_keys(models, typed):
+    """Return ({model: key}, [providers missing a key]). Keys come only from the boxes in the sidebar."""
     keys, missing = {}, set()
     for m in models:
         prov = core.provider_of(m)
-        if use_env:
-            keys[m] = None  # model_clients falls back to .env (local use only)
-        elif typed.get(prov, "").strip():
+        if typed.get(prov, "").strip():
             keys[m] = typed[prov].strip()
         else:
             missing.add(prov)
@@ -195,18 +193,12 @@ models = [pick]
 
 st.markdown(ui_float.float_html(models, LOGOS), unsafe_allow_html=True)
 
-LOCAL = (ROOT / ".env").exists()
-use_env = False
-if LOCAL:
-    use_env = st.sidebar.checkbox("Use keys from my .env file", value=True,
-                                  help="Only shown because a .env file exists next to the app (local use).")
-
 typed_keys = {}
-if not use_env:
-    st.sidebar.markdown("**API keys**")
-    for prov in sorted({core.provider_of(m) for m in models}):
-        typed_keys[prov] = st.sidebar.text_input(f"{prov} key", type="password", key=f"key_{prov}")
-    st.sidebar.caption("Kept in this browser session only. Never saved, logged or written to a file.")
+st.sidebar.markdown("**API key**")
+for prov in sorted({core.provider_of(m) for m in models}):
+    typed_keys[prov] = st.sidebar.text_input(f"{prov} key", type="password", key=f"key_{prov}",
+                                             placeholder="Paste your key here")
+st.sidebar.caption("Kept in this browser session only. Never saved, logged or written to a file.")
 
 st.sidebar.markdown("---")
 st.sidebar.caption(f"Each run is capped at {core.MAX_REQUESTS} requests, so a free quota is not used up by accident.")
@@ -290,6 +282,8 @@ if page == "Run a test":
     length_opts = [l for l in core.LENGTH_OPTIONS if l <= avail]
 
     kicker("01 · Configure")
+    st.caption("Background text: " + ("your own .txt files in data/sources." if core.multi_needle.background_name() == "sources"
+               else "generated sample text (made-up places and people, free to share). The hidden facts are added to it."))
     c1, c2 = st.columns([3, 2])
     test_label = c1.radio("What to hide", ["One fact", "Many facts at once", "Challenge tests"], horizontal=True)
     trials = c2.slider("Trials per setting", 1, 5, 2,
@@ -351,7 +345,7 @@ if page == "Run a test":
     table_ph = st.empty()
 
     if run:
-        keys, missing = resolve_keys(models, typed_keys, use_env)
+        keys, missing = resolve_keys(models, typed_keys)
         if missing:
             st.error("Enter an API key in the sidebar for: " + ", ".join(missing))
         else:
@@ -491,7 +485,7 @@ if page == "Your own document":
         run_qa = st.button("Test my document", type="primary", disabled=not (runnable and models) or qa_too_many,
                            key="run_qa")
         if run_qa:
-            keys, missing = resolve_keys(models, typed_keys, use_env)
+            keys, missing = resolve_keys(models, typed_keys)
             if missing:
                 st.error("Enter an API key in the sidebar for: " + ", ".join(missing))
             else:
@@ -595,7 +589,7 @@ if page == "Your own document":
 
         run_doc = st.button("Test my document", type="primary", disabled=not ready or too_many, key="run_doc")
         if run_doc:
-            keys, missing = resolve_keys(models, typed_keys, use_env)
+            keys, missing = resolve_keys(models, typed_keys)
             if missing:
                 st.error("Enter an API key in the sidebar for: " + ", ".join(missing))
             else:

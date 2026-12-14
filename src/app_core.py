@@ -18,12 +18,12 @@ WAITS = [20, 60, 60, 90]          # seconds between retries
 MAX_REQUESTS = 36                 # hard cap per run, protects visitors' quotas
 LENGTH_OPTIONS = [2000, 5000, 10000, 25000, 50000, 100000]
 
-# provider function name -> (display name, .env variable)
+# provider function name -> display name
 PROVIDERS = {
-    "_query_gemini": ("Google Gemini", "GEMINI_API_KEY"),
-    "_query_groq": ("Groq", "GROQ_API_KEY"),
-    "_query_openai": ("OpenAI", "OPENAI_API_KEY"),
-    "_query_anthropic": ("Anthropic", "ANTHROPIC_API_KEY"),
+    "_query_gemini": "Google Gemini",
+    "_query_groq": "Groq",
+    "_query_openai": "OpenAI",
+    "_query_anthropic": "Anthropic",
 }
 
 # Free tiers that cannot take long prompts (tokens per request that are safe)
@@ -39,13 +39,12 @@ class TooLarge(Exception):
 
 def provider_of(model_label):
     fn, _ = MODEL_REGISTRY[model_label]
-    return PROVIDERS.get(fn.__name__, (fn.__name__, ""))[0]
+    return PROVIDERS.get(fn.__name__, fn.__name__)
 
 
 def corpus_tokens():
-    """How many tokens of source text are available for building haystacks."""
-    build_haystack(1)  # makes multi_needle load the corpus
-    return len(multi_needle._CORPUS_TOKENS)
+    """How many tokens of background text can be used to build documents."""
+    return multi_needle.corpus_limit()
 
 
 def insert_at_depth(text, sentence, depth_percent):

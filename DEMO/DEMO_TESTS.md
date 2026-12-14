@@ -5,8 +5,8 @@ Run these in order. Every setting is written exactly as it appears on screen.
 
 ## Before you start
 
-- Files in this folder: `demo_document_short.txt` (about 1,800 tokens) and `demo_document_long.txt` (about 12,900 tokens, an estimate; the app prints the real count).
-- `.env` holds `GEMINI_API_KEY` and `GROQ_API_KEY`, and the sidebar box **Use keys from my .env file** is ticked.
+- Files in this folder: `demo_document_short.txt` (1,365 tokens) and `demo_document_long.txt` (9,576 tokens, an estimate; the app prints the real count).
+- Paste your Gemini key (and your Groq key when you test Groq) into the sidebar key box.
 - Launch: `python -m streamlit run app.py`
 - Groq's free tier allows about 8,000 tokens per minute. That limit is what Tests 1 and 6 use on purpose.
 
@@ -60,7 +60,7 @@ FOUND needs the expected answer in the reply and the reply must not say NOT FOUN
 | Setting | Tab 1 | Tab 2 |
 |---|---|---|
 | Models to test | Sidebar | The same sidebar choice, shared |
-| API keys / .env box | Sidebar | The same, shared |
+| API key box | Sidebar | The same, shared |
 | Trials per setting | Its own slider | **None.** 1 request per model per question (plus 1 control), or per depth in plant mode |
 | Text length | Its own list (2,000 ... 100,000) | **None.** The length is whatever document you upload; the app prints "about N tokens" |
 | Depths | Its own list | Its own separate list ("Hide it at depth (%)") |
@@ -114,12 +114,12 @@ FOUND needs the expected answer in the reply and the reply must not say NOT FOUN
 | Field | Value |
 |---|---|
 | Models to test | `gemini-3.5-flash-lite` |
-| Sidebar | Untick **Use keys from my .env file**, then type `wrong-key` in the Gemini key box |
+| Sidebar | Type `wrong-key` in the Gemini key box |
 | What to hide | One fact, length 2,000, depth 50, trials 1 |
 
 - **Expected:** one hatched deep-red FAILED box, with "The provider rejected the API key." under it. The run stops there.
 - **What to say:** "A bad password is a failure of the request, not the model failing the test."
-- **Afterwards:** tick the .env box again.
+- **Afterwards:** paste your real key back.
 
 ---
 
@@ -132,7 +132,7 @@ Upload the file, choose the mode with **What do you want to test?**, then fill t
 | Field | Value |
 |---|---|
 | Models to test | `gemini-3.5-flash-lite` only |
-| Upload | `demo_document_short.txt` (about 1,8xx tokens) |
+| Upload | `demo_document_short.txt` (about 1,365 tokens) |
 | What do you want to test? | Facts already in my document |
 | Questions box | The three lines above |
 
@@ -171,10 +171,10 @@ What is Edmund Thackeray's role? | Edmund Thackeray
 | Field | Value |
 |---|---|
 | Models to test | `gpt-oss-20b` only |
-| Upload | `demo_document_long.txt` (about 12,900 tokens, orange warning) |
+| Upload | `demo_document_long.txt` (9,576 tokens, orange warning) |
 | Mode / questions | Facts already in my document, the three lines |
 
-- **Expected:** 4 hatched deep-red FAILED boxes ("Too large for this provider's free limit: it allows 8,000 tokens per minute and this request needed about 13,000"). No retries.
+- **Expected:** 4 hatched deep-red FAILED boxes ("Too large for this provider's free limit: it allows 8,000 tokens per minute and this request needed about 9,700"). No retries.
 - **What to say:** "FAILED is not NOT FOUND. The model never got to read the document."
 
 ### Test 7: The same long document on Gemini (the contrast)
@@ -184,7 +184,7 @@ What is Edmund Thackeray's role? | Edmund Thackeray
 | Models to test | `gemini-3.5-flash-lite` only |
 | Upload / questions | Same as Test 6 |
 
-- **Expected:** three green FOUND (answers at about 15%, 50%, 85%) and ABSTAINED on the control. 4 requests of about 13,000 tokens, with short pauses.
+- **Expected:** three green FOUND (answers at about 15%, 50%, 85%) and ABSTAINED on the control. 4 requests of about 9,700 tokens, with short pauses.
 - **What to say:** "Same document, same questions. Groq's free plan cannot take it; Gemini reads it and finds all three."
 
 ---

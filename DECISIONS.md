@@ -74,11 +74,30 @@ A log of the design decisions in the Context Window Retrieval Stress Tester: wha
 
 ---
 
-## Still to add (fill in when done)
-- [ ] Final results for the 50K and 10K runs
-- [ ] Accuracy by needle type and length (table)
-- [ ] Second model comparison (optional)
-- [ ] Lessons learned: the CSV header is written only when the file is created, so rename the old `results.csv` after changing columns
+## 13. Challenge tests
+- **Problem:** One-fact tests gave 100% everywhere, so they showed nothing about where a model breaks.
+- **Decision:** Six seeded challenge types (look-alike facts, reworded question, not in the text, add two facts, two-step lookup, latest value wins).
+- **Grading:** a reply is wrong if it contains a forbidden value (a decoy or an outdated code), even if it also contains the right one. "Not in the text" is right only if the model says `NOT FOUND`.
+- **Why:** these are the failures that matter in practice: picking a look-alike, inventing an answer, or acting on stale information.
+
+## 14. Many facts at once
+- **Decision:** hide N facts at evenly spaced depths and ask for all of them. Score = facts found / N.
+- **Why:** a single needle can be found by luck or by pattern; recall across many tests attention across the whole text.
+
+## 15. No `.env` option in the public app
+- **Decision:** visitors paste their own key; nothing is read from the server's environment or `.env`.
+- **Why:** a public app must never spend the author's quota, and keys must not be stored. Keys are held in the browser session only and removed from error messages.
+
+## 16. Background text for visitors
+- **Problem:** the Wikipedia text is licensed CC BY-SA 4.0 and cannot be reused without credit.
+- **Decision:** keep it as shipped test data with `ATTRIBUTION.md`, and generate neutral filler text (`filler.py`) when no source files are present.
+- **Why:** the corpus is what makes long haystacks possible without repeating text; the filler avoids words like "code" and "station" so it cannot clash with the facts.
+
+## 17. Free-plan limits are shown, not hidden
+- **Decision:** a request that exceeds a plan's limit (for example about 5K tokens on Groq's free plan) is refused or marked FAILED, never counted as a wrong answer. Each run is capped at 36 requests.
+
+## 18. Interface
+- **Decision:** cream and terracotta theme, sidebar navigation, a floating layer of AI-model marks, and a responsive layout for phones and tablets. Heatmaps use failed = red and show a number in every box, so colour is not the only cue.
 
 
 On gemini-3.5-flash-lite, retrieval was perfect (108/108) across context lengths of 10K, 50K and 100K tokens, three insertion depths, and four needle types (baseline, blended, distractor, reworded). No positional effect was observed. With 12 trials per cell, this rules out large failure rates but not small ones (~3% overall). The harness can register failures, as an earlier non-reproducible miss showed. Breaking this model likely requires longer contexts, multi-fact questions or weaker models.

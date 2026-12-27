@@ -1,3 +1,4 @@
+https://context-stress-tester.streamlit.app/
 # Context Window Retrieval Stress Tester
 
 A needle-in-a-haystack test bench for large language models. It hides a made-up fact (the "needle") inside a long text (the "haystack") at a chosen depth, asks the model to find it, grades the answer, and shows where retrieval starts to fail.

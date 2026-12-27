@@ -65,7 +65,9 @@ _PATHS = {
 
 _CSS = """
 [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stHeader"] { background: transparent !important; }
-.block-container, [data-testid="stSidebar"] { position: relative; z-index: 1; }
+.block-container { position: relative; z-index: 1; }
+/* never change the sidebar's own position: on phones Streamlit makes it a fixed slide-over, and z-index 1 would put the page above it */
+[data-testid="stSidebar"] { z-index: 999991; }
 .fl-layer { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 .fl { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 6px;
       animation-timing-function: ease-in-out; animation-iteration-count: infinite; animation-direction: alternate; }
